@@ -1,0 +1,46 @@
+name: Проверка сохранности слов.
+
+on:
+  push:
+    paths:
+      - '**.md' # Запускать только при изменении Markdown-файлов
+
+jobs:
+  compare-words:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание репозитория с историей коммитов
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # Берем текущий и предыдущий коммит
+
+      - name: Настройка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Поиск измененных файлов и сверка слов
+        run: |
+          # Находим измененные .md файлы между предпоследним и последним коммитом
+          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD -- '*.md')
+          
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "Нет измененных Markdown файлов." >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+
+          for FILE in $CHANGED_FILES; do
+            # Проверяем, существовал ли файл в прошлом коммите
+            if git cat-file -e HEAD~1:"$FILE" 2>/dev/null; then
+              echo "## 📄 Отчет по файлу: \`$FILE\`" >> $GITHUB_STEP_SUMMARY
+              
+              # Выгружаем старую версию файла во временный файл
+              git show HEAD~1:"$FILE" > /tmp/old_file.md
+              
+              # Запускаем скрипт сравнения и пишем результат в отчет GitHub
+              python .github/scripts/check_words.py /tmp/old_file.md "$FILE" >> $GITHUB_STEP_SUMMARY
+              echo -e "\n<br>\n" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "## 🆕 Файл \`$FILE\` создан впервые (сверка со старой версией не требуется)." >> $GITHUB_STEP_SUMMARY
+            fi
+          done
